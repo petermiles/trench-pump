@@ -1,0 +1,16 @@
+{
+  "plug_ip": "192.168.1.50",
+  "camera_ip": "192.168.1.51",
+  "outlet_name": "Pump",
+  "jet_band": [493, 557, 667, 583],
+  "latitude": 40.0,
+  "longitude": -100.0,
+  "place_name": "My yard",
+  "port": 8765,
+  "data_dir": "~/.trench-pump",
+  "drop_percent": 70,
+  "min_stream": 60,
+  "rest_minutes": 30,
+  "max_run_minutes": 20,
+  "detect_threshold": 12
+}

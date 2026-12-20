@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trench pump</title>
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
+<meta name="theme-color" content="#18231f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pump">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --fir:#18231f; --fir2:#22302a; --fir3:#2c3d36; --fog:#e4ece7; --moss:#8fa59a; --moss2:#5f7368;
+  --water:#7cc6e8; --water-dim:rgba(124,198,232,.16); --amber:#e3a857; --amber-dim:rgba(227,168,87,.15);
+  --red:#e36f5a; --red-dim:rgba(227,111,90,.16); --rain:#6fa9a0; --line:rgba(228,236,231,.10); --ok:#8fcf9f;
+  --sans:"Barlow",-apple-system,system-ui,sans-serif; --num:"Barlow Condensed","Barlow",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:light){:root{
+  --fir:#e8edea; --fir2:#f6f8f6; --fir3:#dfe6e2; --fog:#17231e; --moss:#4f6459; --moss2:#7d8f86;
+  --water:#1d7fae; --water-dim:rgba(29,127,174,.12); --amber:#a86a12; --amber-dim:rgba(168,106,18,.12);
+  --red:#b9412c; --red-dim:rgba(185,65,44,.12); --rain:#3b8178; --line:rgba(23,35,30,.12); --ok:#2f7d45;}}
+*{box-sizing:border-box}
+html{background:var(--fir);color:var(--fog);font-family:var(--sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+body{margin:0}
+:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 28px}
+@media (max-width:640px){.wrap{padding:0 16px}}
+
+.top{display:flex;align-items:center;gap:16px;padding:18px 0 14px;flex-wrap:wrap}
+.top h1{font:600 22px/1 var(--sans);margin:0;letter-spacing:-.01em}
+.top .place{color:var(--moss);font-size:14px}
+.chips{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;padding:4px 11px 4px 9px;border-radius:99px;background:var(--fir2);color:var(--moss)}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--moss2)}
+.chip.ok i{background:var(--ok)} .chip.bad{background:var(--red-dim);color:var(--red)} .chip.bad i{background:var(--red)}
+
+.hero{position:relative;border-radius:14px;overflow:hidden;background:#0d1411;aspect-ratio:1200/520;max-height:56vh;width:100%}
+.hero>img,.hero>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.85) contrast(1.05)}
+.hero>canvas{display:none}.hero.live>canvas{display:block}.hero.live>img{display:none}
+.hero .fps{position:absolute;left:14px;bottom:12px;font:600 14px/1 var(--num);font-variant-numeric:tabular-nums;color:#dfe8e3;background:rgba(13,20,17,.62);padding:5px 9px;border-radius:6px}
+.hero svg{position:absolute;inset:0;width:100%;height:100%}
+.hero .age{position:absolute;right:14px;bottom:12px;font-size:12.5px;color:#dfe8e3;background:rgba(13,20,17,.62);padding:3px 9px;border-radius:6px}
+.hero .age.stale{background:rgba(185,65,44,.85);color:#fff}
+.hero .wait{position:absolute;inset:0;display:grid;place-items:center;color:#8fa59a;font-size:14px}
+.readout{position:absolute;right:18px;top:14px;text-align:right;color:#eef4f0;text-shadow:0 1px 8px rgba(0,0,0,.55)}
+.readout b{display:block;font:600 64px/0.9 var(--num);font-variant-numeric:tabular-nums}
+.readout span{font-size:13px;opacity:.85}
+.thumb{position:absolute;left:12px;top:12px;width:min(21%,230px);aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:2px solid rgba(238,244,240,.7);background:#000;cursor:pointer;padding:0}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.hero.big .thumb{width:min(60%,720px)}
+@media (max-width:640px){.readout b{font-size:44px}}
+
+.strip{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.9fr);gap:28px;padding:22px 0 26px;border-bottom:1px solid var(--line);align-items:start}
+@media (max-width:900px){.strip{grid-template-columns:1fr;gap:22px}}
+.state{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.state .word{font:600 46px/1 var(--num)}
+.state .word.run{color:var(--water)} .state .word.rest{color:var(--amber)}
+.state .for{color:var(--moss);font-size:15px}
+.flow{margin-top:10px;font-size:14.5px;font-weight:500;padding:9px 12px;border-radius:10px;display:inline-block}
+.flow.wet{background:var(--water-dim);color:var(--water)} .flow.dry,.flow.rest{background:var(--amber-dim);color:var(--amber)}
+.btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.btn{font:600 16px/1 var(--sans);border:0;border-radius:10px;padding:15px 22px;cursor:pointer;min-width:140px;transition:transform .06s,opacity .15s}
+.btn:active{transform:scale(.98)} .btn:disabled{opacity:.35;cursor:default}
+.alerts{margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.alerts #alertMsg{color:var(--moss);font-size:13.5px;max-width:42ch}
+.btn.alert{background:var(--fir2);color:var(--water);border:1px solid var(--line);min-width:0;padding:12px 16px;font-size:14.5px}
+.btn.go{background:var(--water);color:#0b2230} .btn.stop{background:var(--red);color:#2a0d07}
+@media (prefers-color-scheme:light){.btn.go,.btn.stop{color:#fff}}
+.note{margin-top:10px;font-size:13.5px;color:var(--moss);min-height:1.2em}
+.last{margin-top:4px;font-size:13.5px;color:var(--moss)} .last b{color:var(--fog);font-weight:500}
+h3{font:500 14px/1.3 var(--sans);color:var(--moss);margin:0 0 8px}
+.runchart{width:100%;height:132px;display:block}
+.rainnow .num{font:600 34px/1 var(--num);font-variant-numeric:tabular-nums}
+.rainnow .sub{color:var(--moss);font-size:13.5px;margin-top:4px}
+.rainbars{width:100%;height:54px;display:block;margin-top:10px}
+
+.band{padding:28px 0}
+.band+.band{border-top:1px solid var(--line)}
+.band h2{font:600 20px/1.2 var(--sans);margin:0 0 4px}
+.band .lede{color:var(--moss);font-size:14px;margin:0 0 18px;max-width:72ch}
+.stats{display:flex;gap:36px;flex-wrap:wrap;margin-bottom:20px}
+.stat b{display:block;font:600 32px/1 var(--num);font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:var(--moss)}
+.tl{width:100%;height:170px;display:block}
+.key{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--moss);margin:8px 0 0}
+.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--moss2);margin-top:2px}
+.tablewrap{overflow-x:auto;margin-top:22px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums;min-width:1000px}
+th{text-align:left;font-weight:500;color:var(--moss);font-size:12.5px;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+tbody tr:hover{background:var(--fir2)}
+td.n{font-family:var(--num);font-size:16px}
+.spark{width:120px;height:24px;display:block}
+.tag{font-size:12px;padding:3px 9px;border-radius:99px;white-space:nowrap;background:var(--fir3);color:var(--moss)}
+.tag.auto{background:var(--amber-dim);color:var(--amber)} .tag.live{background:var(--water-dim);color:var(--water)}
+.compare{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:8px}
+@media (max-width:900px){.compare{grid-template-columns:1fr}}
+.sc{width:100%;height:190px;display:block;border-left:1px solid var(--line);border-bottom:1px solid var(--line)}
+.insight{margin:16px 0 0;font-size:14.5px;max-width:78ch}
+
+details{border-top:1px solid var(--line);padding:16px 0}
+summary{cursor:pointer;font-weight:500;color:var(--moss);font-size:14.5px}
+summary:hover{color:var(--fog)}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;margin-top:14px}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+.log{max-height:300px;overflow:auto;font-size:13px;font-variant-numeric:tabular-nums}
+.log div{display:flex;gap:12px;padding:5px 0;border-bottom:1px solid var(--line)}
+.log time{color:var(--moss2);flex:none;width:86px}
+.log .on{color:var(--water)} .log .off{color:var(--red)} .log .warn{color:var(--amber)} .log .error{color:var(--red);font-weight:600}
+.rules{margin:0;padding-left:18px;font-size:14px;color:var(--moss)} .rules li{margin:4px 0}
+.lastclip{margin-top:14px}.lastclip video{width:100%;max-width:420px;border-radius:10px;display:block;background:#000}
+.watch{font:500 13px/1 var(--sans);border:1px solid var(--line);background:var(--fir2);color:var(--water);border-radius:99px;padding:6px 12px;cursor:pointer}
+.watch:hover{border-color:var(--water)}
+dialog{border:0;border-radius:14px;padding:16px;background:var(--fir2);color:var(--fog);width:min(960px,94vw)}
+dialog::backdrop{background:rgba(8,12,10,.7)}
+dialog video{width:100%;border-radius:10px;background:#000;display:block}
+.dlghead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.dlghead h3{margin:0;color:var(--fog);font-size:15px}
+.x{font:500 14px/1 var(--sans);background:none;border:1px solid var(--line);color:var(--moss);border-radius:8px;padding:7px 12px;cursor:pointer}
+footer{color:var(--moss2);font-size:12.5px;padding:8px 0 28px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Trench pump</h1><span class="place" id="place"></span>
+    <div class="chips">
+      <span class="chip" id="cGuard"><i></i>Guard starting</span>
+      <span class="chip" id="cPlug"><i></i>Plug</span>
+      <span class="chip" id="cCam"><i></i>Camera</span>
+    </div>
+  </header>
+
+  <section class="hero" id="hero" aria-label="Live view of the hose outlet with the outflow measurement">
+    <div class="wait" id="wait">Waiting for the camera…</div>
+    <img id="zoom" alt="Close-up of the hose outlet">
+    <canvas id="vid" width="1200" height="520" aria-label="Live video of the hose outlet"></canvas>
+    <svg id="ruler" viewBox="0 0 1200 520" preserveAspectRatio="none" aria-hidden="true"></svg>
+    <div class="readout"><b id="jetNum">—</b><span id="jetLbl">stream length</span></div>
+    <span class="age" id="age"></span>
+    <span class="fps" id="fps" title="Frames per second reaching this screen, and what the camera is sending">— fps</span>
+    <button class="thumb" id="thumb" aria-label="Show the full driveway view larger"><img id="frame" alt="Full driveway camera view"></button>
+  </section>
+
+  <section class="strip">
+    <div>
+      <div class="state"><span class="word" id="word">—</span><span class="for" id="for"></span></div>
+      <div class="flow" id="flow" hidden></div>
+      <div class="btns">
+        <button class="btn go" id="btnOn">Start pump</button>
+        <button class="btn stop" id="btnOff">Stop pump</button>
+      </div>
+      <div class="note" id="note" aria-live="polite"></div>
+      <div class="last" id="last" hidden></div>
+      <div class="alerts" id="alerts"><button class="btn alert" id="alertBtn" type="button">Enable phone alerts</button><span id="alertMsg"></span></div>
+      <div class="lastclip" id="lastclip" hidden><h3 id="lastclipLbl">The 10 seconds before the last stop</h3><video id="lastvid" controls muted playsinline preload="metadata"></video></div>
+    </div>
+    <div>
+      <h3>This run</h3>
+      <svg class="runchart" id="runchart" viewBox="0 0 400 132" preserveAspectRatio="none" role="img" aria-label="Stream length over the current run"></svg>
+    </div>
+    <div class="rainnow">
+      <h3>Rain</h3>
+      <div class="num" id="rain24">—</div>
+      <div class="sub" id="rainSub">in the last 24 hours</div>
+      <svg class="rainbars" id="rainbars" viewBox="0 0 300 54" preserveAspectRatio="none" role="img" aria-label="Rain per hour, last 12 hours and next 3"></svg>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>History</h2>
+    <p class="lede" id="lede">Every run is saved on the computer running the guard, with the rain that fell before it.</p>
+    <div class="stats">
+      <div class="stat"><b id="s24runs">—</b><span>runs in 24 hours</span></div>
+      <div class="stat"><b id="s24min">—</b><span>minutes pumping</span></div>
+      <div class="stat"><b id="s24auto">—</b><span>automatic stops</span></div>
+      <div class="stat"><b id="s7runs">—</b><span>runs in 7 days</span></div>
+      <div class="stat"><b id="s7rain">—</b><span>rain in 7 days</span></div>
+    </div>
+    <svg class="tl" id="tl" viewBox="0 0 1000 170" preserveAspectRatio="none" role="img" aria-label="Pump runs above, hourly rain below, last 24 hours and next 3"></svg>
+    <div class="axis" id="axis"></div>
+    <div class="key"><span><i style="background:var(--water)"></i>run, height is peak stream</span><span><i style="background:var(--amber)"></i>stopped by the guard</span><span><i style="background:var(--rain)"></i>rain per hour</span><span><i style="background:var(--rain);opacity:.4"></i>forecast</span></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Started</th><th>Ran for</th><th>Peak</th><th>Stream over the run</th><th>Rain 1 h before</th><th>6 h</th><th>24 h</th><th>Refilled in</th><th>Started from</th><th>Stopped because</th><th>Before the stop</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>Does more rain mean more water?</h2>
+    <p class="lede">Each dot is a run that moved water, placed by how much rain fell in the 6 hours before it.</p>
+    <div class="compare">
+      <div><h3>How long it ran</h3><svg class="sc" id="scDur" viewBox="0 0 300 190" preserveAspectRatio="none"></svg></div>
+      <div><h3>How strong the stream got</h3><svg class="sc" id="scPeak" viewBox="0 0 300 190" preserveAspectRatio="none"></svg></div>
+      <div><h3>How fast the trench refilled</h3><svg class="sc" id="scGap" viewBox="0 0 300 190" preserveAspectRatio="none"></svg></div>
+    </div>
+    <p class="insight" id="insight"></p>
+  </section>
+
+  <details>
+    <summary>Activity log and shutoff rules</summary>
+    <div class="cols">
+      <div class="log" id="log"></div>
+      <div><h3>The guard turns the pump off when</h3><ul class="rules" id="rules"></ul></div>
+    </div>
+  </details>
+  <dialog id="clipdlg"><form method="dialog"><div class="dlghead"><h3 id="clipTitle">Clip</h3><button class="x" aria-label="Close">Close</button></div><video id="clipvid" controls playsinline autoplay muted></video></form></dialog>
+  <footer>Rain figures are hourly model estimates from Open-Meteo for the configured location.</footer>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const FULL=200; let S={}, lastFrame=0, busy=false, noteTimer;
+const esc=t=>String(t??'').replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
+const dur=s=>s==null?'—':s<60?Math.round(s)+' s':Math.floor(s/60)+' min '+String(Math.round(s%60)).padStart(2,'0')+' s';
+const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
+const hm=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+const isAuto=r=>/^(outflow|no outflow|can't see|max run|guard stopping|dashboard stopping|kept off)/.test(r||'');
+function chip(el,cls,text){el.className='chip '+cls;el.innerHTML='<i></i>'+esc(text)}
+function say(t){$('note').textContent=t;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{$('note').textContent=''},9000)}
+const restLeft=()=>Math.max(0,(S.cooldown_until||0)-(S.now||Date.now()/1000));
+
+async function cmd(on,override){
+  if(busy) return; busy=true; say(on?'Switching the pump on…':'Switching the pump off…'); render();
+  try{const r=await fetch('/api/pump',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on,override:!!override})});
+      if(r.status===409) say('The trench is refilling. The pump stays off until '+hm(S.cooldown_until)+'.');
+      else say(r.ok?(on?'Pump on. Watching the hose for water.':'Pump off.'):'The plug didn\'t respond. Check the pump in the Tapo app.')}
+  catch(e){say('Can\'t reach the dashboard program.')}
+  busy=false; poll();
+}
+$('btnOn').onclick=()=>cmd(true,restLeft()>0); $('btnOff').onclick=()=>cmd(false);
+$('thumb').onclick=()=>$('hero').classList.toggle('big');
+
+function ruler(s){
+  const z=s.settings.zoom, svg=$('ruler'); if(!z){svg.innerHTML='';return}
+  const W=1200,H=520,sx=W/z.w,sy=H/z.h,x0=z.band[0]*sx,x1=z.band[2]*sx,yb=z.band[3]*sy+18;
+  const px=v=>x0+Math.min(v/z.scale,z.band[2]-z.band[0])*sx;
+  const on=s.pump_on, jet=s.jet||0, peak=on?s.peak||0:0;
+  const cut=on&&peak>=s.settings.min_jet?Math.max(s.settings.min_jet,peak*s.settings.drop_pct/100):null;
+  let g=`<rect x="${x0}" y="${z.band[1]*sy}" width="${x1-x0}" height="${(z.band[3]-z.band[1])*sy}" fill="none" stroke="rgba(238,244,240,.35)" stroke-width="1.5" stroke-dasharray="6 6" rx="4"/>`;
+  g+=`<line x1="${x0}" x2="${x1}" y1="${yb}" y2="${yb}" stroke="rgba(238,244,240,.4)" stroke-width="2"/>`;
+  for(let v=0;v<=FULL;v+=50){const x=px(v);g+=`<line x1="${x}" x2="${x}" y1="${yb-6}" y2="${yb+6}" stroke="rgba(238,244,240,.5)" stroke-width="2"/>`}
+  if(jet>0) g+=`<line x1="${x0}" x2="${px(jet)}" y1="${yb}" y2="${yb}" stroke="var(--water)" stroke-width="7" stroke-linecap="round"/>`;
+  if(peak) g+=`<line x1="${px(peak)}" x2="${px(peak)}" y1="${yb-16}" y2="${yb+16}" stroke="#eef4f0" stroke-width="3"/><text x="${px(peak)}" y="${yb+40}" text-anchor="middle" font-size="20" fill="#eef4f0" font-family="Barlow">peak ${peak}</text>`;
+  if(cut) g+=`<line x1="${px(cut)}" x2="${px(cut)}" y1="${yb-22}" y2="${yb+22}" stroke="var(--red)" stroke-width="4"/><text x="${px(cut)}" y="${yb-30}" text-anchor="middle" font-size="20" fill="var(--red)" font-family="Barlow" font-weight="600">shutoff ${Math.round(cut)}</text>`;
+  svg.innerHTML=g;
+}
+function runchart(s){
+  const svg=$('runchart'), h=s.pump_on?s.history:[], W=400, H=132, P=6;
+  if(!h||!h.length){svg.innerHTML=`<text x="0" y="70" font-size="14" fill="var(--moss2)" font-family="Barlow">Draws while the pump runs</text>`;return}
+  const maxS=Math.max(60,h[h.length-1].s), y=v=>H-P-Math.min(v,FULL)/FULL*(H-2*P), x=t=>t/maxS*W;
+  const pts=h.map(p=>x(p.s).toFixed(1)+','+y(p.jet).toFixed(1)).join(' ');
+  const peak=s.peak||0, cut=peak>=s.settings.min_jet?Math.max(s.settings.min_jet,peak*s.settings.drop_pct/100):null;
+  let g=`<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+  if(cut) g+=`<line x1="0" x2="${W}" y1="${y(cut)}" y2="${y(cut)}" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;
+  g+=`<polygon points="0,${y(0)} ${pts} ${x(h[h.length-1].s)},${y(0)}" fill="var(--water-dim)"/>`;
+  g+=`<polyline points="${pts}" fill="none" stroke="var(--water)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  svg.innerHTML=g;
+}
+function render(){
+  const s=S; if(!s.settings) return;
+  chip($('cGuard'), s.guard==='watching'?'ok':s.guard==='stopped'?'bad':'', s.guard==='watching'?'Guard on':s.guard==='stopped'?'Guard off: pump unprotected':'Guard starting');
+  chip($('cPlug'), s.plug_ok?'ok':'bad', s.plug_ok?'Plug connected':'Plug not responding');
+  chip($('cCam'), s.cam_ok===false?'bad':s.cam_ok?'ok':'', s.cam_ok===false?'Camera picture stale':'Camera live');
+  const on=s.pump_on, rest=restLeft();
+  const w=$('word');
+  if(on){w.textContent='Running';w.className='word run';$('for').textContent='for '+dur(s.elapsed)}
+  else if(rest>0){w.textContent='Refilling';w.className='word rest';$('for').textContent='until '+hm(s.cooldown_until)}
+  else{w.textContent=on==null?'—':'Off';w.className='word';$('for').textContent=''}
+  const fl=$('flow'), wet=on&&s.jet!=null&&s.jet>=s.settings.min_jet;
+  if(on){fl.hidden=false; if(wet){fl.className='flow wet';fl.textContent='Water is flowing'}
+    else{fl.className='flow dry';fl.textContent=(s.elapsed||0)<6?'Waiting for water…':'No water coming out. The trench may be empty. The guard stops the pump at '+s.settings.start_grace+' s if none appears.'}}
+  else if(rest>0){fl.hidden=false;fl.className='flow rest';fl.textContent='The stream dropped, so the pump rests for '+s.settings.cooldown_min+' minutes while the trench refills ('+Math.ceil(rest/60)+' min left). Start anyway works from here, and the guard still watches that run. Starts from the Tapo app are switched back off.'}
+  else fl.hidden=true;
+  const b=$('btnOn');
+  b.disabled=busy||on||s.guard!=='watching';
+  b.textContent=rest>0&&!on?'Start anyway':'Start pump';
+  $('btnOff').disabled=busy||on===false;
+  if(!on&&s.last_off_reason){$('last').hidden=false;$('last').innerHTML='Last stop: <b>'+esc(s.last_off_reason)+'</b>'} else $('last').hidden=true;
+  $('jetNum').textContent=s.jet==null?'—':s.jet; $('jetLbl').textContent=on?'stream length now':'stream length (pump off)';
+  ruler(s); runchart(s);
+  if(s.frame_time){const a=Math.max(0,Math.round(s.now-s.frame_time));$('age').textContent=a<3?'Live':'Picture is '+a+' s old';$('age').className='age'+(a>15?' stale':'')}
+  $('log').innerHTML=s.log.slice().reverse().map(l=>`<div><time>${clock(l.t)}</time><span class="${l.kind}">${esc(l.msg)}</span></div>`).join('');
+  const st=s.settings;
+  $('rules').innerHTML=[`the stream falls below ${st.drop_pct}% of its peak, two checks in a row (then it rests 30 minutes; Start anyway here overrides the rest)`,`no real stream appears within ${st.start_grace} seconds of starting (then it rests 30 minutes)`,`the camera picture is more than 15 seconds old`,`the pump has run for ${Math.round(st.max_run/60)} minutes`,`this program stops or crashes`].map(t=>`<li>${t}</li>`).join('');
+}
+async function poll(){
+  try{S=await (await fetch('/api/status')).json(); $('place').textContent=(S.settings&&S.settings.place)||''; render()}
+  catch(e){chip($('cGuard'),'bad','Dashboard program not running: pump unprotected')}
+}
+
+function spark(sm){
+  if(!sm||sm.length<2) return '<span style="color:var(--moss2)">—</span>';
+  const t0=sm[0].t, sp=Math.max(1,sm[sm.length-1].t-t0);
+  return `<svg class="spark" viewBox="0 0 120 24" preserveAspectRatio="none"><polyline points="${sm.map(p=>((p.t-t0)/sp*120).toFixed(1)+','+(22-Math.min(p.jet,FULL)/FULL*20).toFixed(1)).join(' ')}" fill="none" stroke="var(--water)" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function scatter(id,pts,unit){
+  const el=$(id), W=300,H=190;
+  if(!pts.length){el.innerHTML=`<text x="12" y="100" font-size="13" fill="var(--moss2)" font-family="Barlow">No runs yet</text>`;return}
+  const xm=Math.max(.1,...pts.map(p=>p[0]))*1.12, ym=Math.max(1,...pts.map(p=>p[1]))*1.15, x=v=>8+v/xm*(W-16), y=v=>H-8-v/ym*(H-24);
+  let g=`<text x="${W-4}" y="${H-12}" text-anchor="end" font-size="11" fill="var(--moss2)" font-family="Barlow">${xm.toFixed(2)}" rain</text><text x="6" y="14" font-size="11" fill="var(--moss2)" font-family="Barlow">${ym<10?ym.toFixed(1):Math.round(ym)} ${unit}</text>`;
+  for(const p of pts) g+=`<circle cx="${x(p[0]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="5" fill="var(--water)" fill-opacity=".75"/>`;
+  el.innerHTML=g;
+}
+function corr(a,b){const n=a.length,ma=a.reduce((s,v)=>s+v,0)/n,mb=b.reduce((s,v)=>s+v,0)/n;let c=0,va=0,vb=0;for(let i=0;i<n;i++){c+=(a[i]-ma)*(b[i]-mb);va+=(a[i]-ma)**2;vb+=(b[i]-mb)**2}return va&&vb?c/Math.sqrt(va*vb):0}
+function link(v,more,less){return Math.abs(v)<.2?'no clear link to rain':(v>0?more:less)+(Math.abs(v)>.5?' (strong)':' (weak)')}
+
+async function loadHistory(){
+  let h; try{h=await (await fetch('/api/history')).json()}catch(e){return}
+  const L=h.last24||{}, W7=h.last7d||{};
+  $('s24runs').textContent=L.runs??'—'; $('s24min').textContent=L.minutes??'—'; $('s24auto').textContent=L.auto_stops??'—';
+  $('s7runs').textContent=W7.runs??'—'; $('s7rain').textContent=W7.rain!=null?W7.rain.toFixed(2)+'"':'—';
+  $('lede').textContent=`Every run is saved with the rain that fell before it. ${h.runs.length} runs recorded so far.`;
+  const now=Date.now()/1000, rh=h.rain_hours||[];
+  $('rain24').textContent=L.rain!=null?L.rain.toFixed(2)+'"':'—';
+  const next3=rh.filter(r=>r.t-3600>=now).reduce((a,r)=>a+r.in,0);
+  $('rainSub').textContent=rh.length?`in the last 24 hours, with ${next3.toFixed(2)}" forecast for the next 3`:'in the last 24 hours';
+  const r12=rh.filter(r=>r.t>now-12*3600), m12=Math.max(.05,...r12.map(r=>r.in)), bw=300/Math.max(1,r12.length);
+  $('rainbars').innerHTML=r12.map((r,i)=>{const ht=r.in/m12*50;return `<rect x="${(i*bw+1).toFixed(1)}" y="${(52-ht).toFixed(1)}" width="${(bw-2).toFixed(1)}" height="${Math.max(1,ht).toFixed(1)}" rx="1.5" fill="var(--rain)" opacity="${r.t-3600>=now?.4:1}"><title>${hm(r.t-3600)}: ${r.in.toFixed(2)}"</title></rect>`}).join('');
+  const from=now-86400, to=now+3*3600, X=t=>(t-from)/(to-from)*1000, MID=92;
+  let g=`<line x1="0" x2="1000" y1="${MID}" y2="${MID}" stroke="var(--line)"/>`;
+  for(let i=0;i<=27;i+=3){const x=X(from+i*3600);g+=`<line x1="${x}" x2="${x}" y1="0" y2="170" stroke="var(--line)" stroke-dasharray="2 5"/>`}
+  g+=`<line x1="${X(now)}" x2="${X(now)}" y1="0" y2="170" stroke="var(--moss)" stroke-width="1.5"/>`;
+  const rmax=Math.max(.1,...rh.map(r=>r.in));
+  for(const r of rh){const a=X(r.t-3600), w=X(r.t)-a-1.5, ht=r.in/rmax*72;
+    g+=`<rect x="${a.toFixed(1)}" y="${MID+3}" width="${Math.max(1,w).toFixed(1)}" height="${ht.toFixed(1)}" rx="1.5" fill="var(--rain)" opacity="${r.t-3600>=now?.4:1}"><title>${hm(r.t-3600)}: ${r.in.toFixed(2)}" rain${r.t-3600>=now?' (forecast)':''}</title></rect>`}
+  for(const r of h.runs){if(r.start<from) continue;
+    const a=X(r.start), w=Math.max(3,X(r.start+r.duration)-a), ht=Math.max(4,Math.min(r.peak||0,FULL)/FULL*(MID-6));
+    g+=`<rect x="${a.toFixed(1)}" y="${(MID-ht).toFixed(1)}" width="${w.toFixed(1)}" height="${ht.toFixed(1)}" rx="1.5" fill="${isAuto(r.stop_reason)?'var(--amber)':'var(--water)'}"><title>${hm(r.start)}, ran ${dur(r.duration)}, peak ${r.peak??'—'}</title></rect>`}
+  $('tl').innerHTML=g;
+  const hr=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric'});
+  $('axis').innerHTML=[0,6,12,18,24,27].map(i=>`<span>${i===24?'now':hr(from+i*3600)}</span>`).join('');
+  const inch=v=>v==null?'—':v.toFixed(2)+'"';
+  $('rows').innerHTML=h.runs.slice(0,80).map(r=>{
+    const d=new Date(r.start*1000), day=d.toDateString()===new Date().toDateString()?'':d.toLocaleDateString([],{month:'short',day:'numeric'})+', ';
+    const stop=r.end?`<span class="tag ${isAuto(r.stop_reason)?'auto':''}">${esc(r.stop_reason)}</span>`:'<span class="tag live">running now</span>';
+    return `<tr><td>${esc(day+hm(r.start))}</td><td>${esc(dur(r.duration))}</td><td class="n">${r.peak??'—'}</td><td>${spark(r.samples)}</td><td>${inch(r.rain_1h)}</td><td>${inch(r.rain_6h)}</td><td>${inch(r.rain_24h)}</td><td>${r.since_prev==null?'—':esc(dur(r.since_prev))}</td><td>${esc(r.started_by)}</td><td>${stop}</td><td>${r.clip?`<button class="watch" data-clip="${esc(r.clip)}" data-t="${esc(hm(r.end||r.start))}" data-why="${esc(r.stop_reason||'')}">Watch</button>`:'<span style="color:var(--moss2)">—</span>'}</td></tr>`}).join('');
+  const lc=h.runs.find(r=>r.clip);
+  if(lc){ $('lastclip').hidden=false; $('lastclipLbl').textContent='The 10 seconds before the '+hm(lc.end)+' stop'; const u='/clips/'+encodeURIComponent(lc.clip); if(!$('lastvid').src.endsWith(u)) $('lastvid').src=u }
+  const min=S.settings?.min_jet??60, real=h.runs.filter(r=>r.end&&(r.peak||0)>=min&&r.rain_6h!=null);
+  scatter('scDur',real.map(r=>[r.rain_6h,r.duration/60]),'min');
+  scatter('scPeak',real.map(r=>[r.rain_6h,r.peak]),'peak');
+  scatter('scGap',real.filter(r=>r.since_prev!=null).map(r=>[r.rain_6h,r.since_prev/60]),'min');
+  const levels=new Set(real.map(r=>r.rain_6h.toFixed(2)));
+  if(real.length<5||levels.size<3){
+    $('insight').textContent=`Not enough to compare yet: ${real.length} runs that moved water, at ${levels.size} rain level${levels.size===1?'':'s'}. A pattern will show once there are runs from both dry and wet days. Peaks so far top out around 190 to 200, which looks like the pump's maximum, so extra water will most likely show up as longer runs and faster refills rather than a stronger stream.`;
+  } else {
+    const r6=real.map(r=>r.rain_6h), g2=real.filter(r=>r.since_prev!=null);
+    $('insight').textContent=`From ${real.length} runs: run length shows ${link(corr(r6,real.map(r=>r.duration)),'longer runs after more rain','shorter runs after more rain')}; stream strength shows ${link(corr(r6,real.map(r=>r.peak)),'stronger streams after more rain','weaker streams after more rain')}; refill time shows ${g2.length>3?link(corr(g2.map(r=>r.rain_6h),g2.map(r=>r.since_prev)),'slower refills after more rain','faster refills after more rain'):'not enough data yet'}.`;
+  }
+}
+let shown=0, fpsNow=0;
+setInterval(()=>{fpsNow=shown; shown=0; const c=S.cam_fps; $('fps').textContent=($('hero').classList.contains('live')?fpsNow:'—')+' fps on screen'+(c!=null?', camera '+Math.round(c):'')},1000);
+const enc=new TextEncoder(), SEP=enc.encode('\r\n\r\n');
+function find(buf,pat,from){outer:for(let i=from;i<=buf.length-pat.length;i++){for(let j=0;j<pat.length;j++) if(buf[i+j]!==pat[j]) continue outer; return i} return -1}
+async function streamVideo(){
+  const r=await fetch('/live/zoom.mjpg?t='+Date.now()); if(!r.ok||!r.body) throw new Error('no live feed');
+  const rd=r.body.getReader(), cv=$('vid'), ctx=cv.getContext('2d'); let buf=new Uint8Array(0), busyDraw=false;
+  $('hero').classList.add('live'); $('wait').hidden=true;
+  for(;;){
+    const {value,done}=await rd.read(); if(done) throw new Error('feed ended');
+    const nb=new Uint8Array(buf.length+value.length); nb.set(buf); nb.set(value,buf.length); buf=nb;
+    for(;;){
+      const h=find(buf,SEP,0); if(h<0) break;
+      const head=new TextDecoder().decode(buf.subarray(0,h)), m=head.match(/Content-Length: (\d+)/i);
+      if(!m){buf=buf.subarray(h+4);continue}
+      const len=+m[1], start=h+4; if(buf.length<start+len) break;
+      const jpg=buf.slice(start,start+len); buf=buf.subarray(start+len);
+      if(busyDraw) continue;                       // never queue: always draw the newest frame
+      busyDraw=true;
+      createImageBitmap(new Blob([jpg],{type:'image/jpeg'})).then(bm=>{ctx.drawImage(bm,0,0,cv.width,cv.height);bm.close();shown++}).catch(()=>{}).finally(()=>{busyDraw=false});
+    }
+  }
+}
+function startVideo(){
+  $('frame').src='/live/full.mjpg?t='+Date.now();
+  streamVideo().catch(()=>{$('hero').classList.remove('live'); useStills()});
+}
+let fallback=null;
+function useStills(){ if(fallback) return;            // live feed not available: refresh still pictures each second
+  fallback=setInterval(()=>{const t='?t='+Date.now();$('zoom').src='/zoom.jpg'+t;$('frame').src='/frame.jpg'+t},1000);
+  setTimeout(tryLive,15000)}
+function tryLive(){clearInterval(fallback);fallback=null;startVideo()}
+$('zoom').addEventListener('load',()=>{$('wait').hidden=true});
+startVideo();
+document.addEventListener('click',e=>{const b=e.target.closest('.watch'); if(!b) return; $('clipTitle').textContent='Pump stop at '+b.dataset.t+(b.dataset.why?': '+b.dataset.why:''); $('clipvid').src='/clips/'+encodeURIComponent(b.dataset.clip); $('clipdlg').showModal()});
+$('clipdlg').addEventListener('close',()=>{$('clipvid').pause()});
+// ---- installable app + phone alerts ----
+const b64=k=>{const p='='.repeat((4-k.length%4)%4),r=(k+p).replace(/-/g,'+').replace(/_/g,'/'),a=atob(r);return Uint8Array.from([...a].map(c=>c.charCodeAt(0)))};
+const isRemote=!['127.0.0.1','localhost'].includes(location.hostname);
+const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+async function pushPost(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}); if(!r.ok) throw new Error(path+' '+r.status); return r.json()}
+async function subscribeThisDevice(){
+  const msg=$('alertMsg');
+  if(await Notification.requestPermission()!=='granted'){msg.textContent='Alerts were not allowed. You can change that in your phone’s Settings.'; return false}
+  const k=(await (await fetch('/api/push/key')).json()).key, reg=await navigator.serviceWorker.ready;
+  const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(k)});
+  await pushPost('/api/push/subscribe',{subscription:sub.toJSON()}); return true
+}
+async function resetAlerts(){
+  const msg=$('alertMsg'); msg.textContent='Resetting…';
+  try{
+    const reg=await navigator.serviceWorker.ready, old=await reg.pushManager.getSubscription();
+    if(old){ try{await pushPost('/api/push/unsub',{endpoint:old.endpoint})}catch(_){} await old.unsubscribe() }
+    if(await subscribeThisDevice()) { await refreshAlerts(); $('alertMsg').insertAdjacentText('afterbegin','Reset done. ') }
+  }catch(e){msg.textContent='Could not reset alerts: '+e.message}
+}
+async function refreshAlerts(){
+  const btn=$('alertBtn'), msg=$('alertMsg');
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!window.isSecureContext){
+    btn.hidden=true; msg.textContent=isRemote?(ios&&!standalone?'On iPhone: tap Share, then Add to Home Screen, then open the Pump app from your Home Screen to turn on alerts.':'This browser can’t receive phone alerts.'):'Open the dashboard through your tunnel address on your phone to turn on alerts.'; return}
+  const reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+  btn.hidden=false; btn.disabled=false;
+  if(sub){
+    let synced='';
+    try{ const r=await pushPost('/api/push/subscribe',{subscription:sub.toJSON()}); synced=' ('+r.devices+' device'+(r.devices===1?'':'s')+' registered)' }   // re-register every visit so the phone and the server always agree
+    catch(e){ synced=' (could not reach the server to register: '+e.message+')' }
+    btn.textContent='Send a test alert'; btn.dataset.mode='test';
+    msg.innerHTML='Phone alerts are on for this device'+synced+'. <a href="#" id="alertReset" style="color:var(--water)">Reset alerts</a> · <a href="#" id="alertOff" style="color:var(--water)">Turn off</a>';
+    $('alertReset').onclick=e=>{e.preventDefault(); resetAlerts()};
+    $('alertOff').onclick=async e=>{e.preventDefault(); try{await pushPost('/api/push/unsub',{endpoint:sub.endpoint})}catch(_){} await sub.unsubscribe(); refreshAlerts()}}
+  else if(Notification.permission==='denied'){btn.hidden=true; msg.textContent='Notifications are blocked for this app. Allow them in your phone’s Settings, then reload.'}
+  else if(ios&&!standalone){btn.hidden=true; msg.textContent='On iPhone: tap Share, then Add to Home Screen, then open the Pump app from your Home Screen to turn on alerts.'}
+  else {btn.textContent='Enable phone alerts'; btn.dataset.mode='on'; msg.textContent='Get a notification whenever the guard shuts the pump off.'}
+}
+$('alertBtn').onclick=async()=>{
+  const btn=$('alertBtn'), msg=$('alertMsg'); btn.disabled=true;
+  try{
+    if(btn.dataset.mode==='test'){await pushPost('/api/push/test'); msg.textContent='Test alert sent. It should arrive in a few seconds.'; btn.disabled=false; return}
+    if(await subscribeThisDevice()){ await refreshAlerts(); msg.insertAdjacentText('afterbegin','Phone alerts are on. ') } else btn.disabled=false
+  }catch(e){msg.textContent='Could not turn on alerts: '+e.message; btn.disabled=false}
+};
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(refreshAlerts).catch(()=>refreshAlerts()); else refreshAlerts();
+let wasOn=null;
+poll(); setInterval(poll,1000);
+loadHistory(); setInterval(loadHistory,30000);
+setInterval(()=>{if(S.pump_on!==wasOn){wasOn=S.pump_on;loadHistory()}},1000);
+</script>
+</body>
+</html>

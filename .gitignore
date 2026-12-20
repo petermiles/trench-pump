@@ -1,0 +1,19 @@
+# secrets and personal data: never commit these
+config.json
+.env
+*.pem
+*.db
+*.log
+clips/
+calibration.jpg
+sessions.json
+push_subs.json
+cooldown_until
+.trench-pump/
+
+# python / tooling
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store

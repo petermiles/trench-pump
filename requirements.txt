@@ -1,0 +1,4 @@
+python-kasa>=0.13
+pillow
+numpy
+pywebpush>=2.0
