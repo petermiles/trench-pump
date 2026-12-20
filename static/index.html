@@ -52,6 +52,7 @@ body{margin:0}
 .readout span{font-size:13px;opacity:.85}
 .thumb{position:absolute;left:12px;top:12px;width:min(21%,230px);aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:2px solid rgba(238,244,240,.7);background:#000;cursor:pointer;padding:0}
 .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .hero.big .thumb{width:min(60%,720px)}
 @media (max-width:640px){.readout b{font-size:44px}}
 
@@ -66,6 +67,7 @@ body{margin:0}
 .btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
 .btn{font:600 16px/1 var(--sans);border:0;border-radius:10px;padding:15px 22px;cursor:pointer;min-width:140px;transition:transform .06s,opacity .15s}
 .btn:active{transform:scale(.98)} .btn:disabled{opacity:.35;cursor:default}
+.auto{margin-top:16px}.auto label{display:flex;align-items:center;gap:10px;font-size:15px;cursor:pointer}.auto input{width:20px;height:20px;accent-color:var(--water)}.auto #autoMsg{color:var(--moss);font-size:13.5px;margin:4px 0 0 30px}
 .alerts{margin-top:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.alerts #alertMsg{color:var(--moss);font-size:13.5px;max-width:42ch}
 .btn.alert{background:var(--fir2);color:var(--water);border:1px solid var(--line);min-width:0;padding:12px 16px;font-size:14.5px}
 .btn.go{background:var(--water);color:#0b2230} .btn.stop{background:var(--red);color:#2a0d07}
@@ -74,6 +76,7 @@ body{margin:0}
 .last{margin-top:4px;font-size:13.5px;color:var(--moss)} .last b{color:var(--fog);font-weight:500}
 h3{font:500 14px/1.3 var(--sans);color:var(--moss);margin:0 0 8px}
 .runchart{width:100%;height:132px;display:block}
+.cutlbl{position:absolute;right:4px;transform:translateY(-130%);font-size:13px;font-weight:600;color:#1a1a12;background:#ffd84a;padding:1px 7px;border-radius:5px;pointer-events:none}
 .rainnow .num{font:600 34px/1 var(--num);font-variant-numeric:tabular-nums}
 .rainnow .sub{color:var(--moss);font-size:13.5px;margin-top:4px}
 .rainbars{width:100%;height:54px;display:block;margin-top:10px}
@@ -144,7 +147,7 @@ footer{color:var(--moss2);font-size:12.5px;padding:8px 0 28px}
     <div class="readout"><b id="jetNum">—</b><span id="jetLbl">stream length</span></div>
     <span class="age" id="age"></span>
     <span class="fps" id="fps" title="Frames per second reaching this screen, and what the camera is sending">— fps</span>
-    <button class="thumb" id="thumb" aria-label="Show the full driveway view larger"><img id="frame" alt="Full driveway camera view"></button>
+    <button class="thumb" id="thumb" aria-label="Show the full driveway view larger"><img id="frame" alt="Full driveway camera view"><svg id="frameBox" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg></button>
   </section>
 
   <section class="strip">
@@ -157,12 +160,13 @@ footer{color:var(--moss2);font-size:12.5px;padding:8px 0 28px}
       </div>
       <div class="note" id="note" aria-live="polite"></div>
       <div class="last" id="last" hidden></div>
+      <div class="auto" id="auto"><label><input type="checkbox" id="autoChk"> Start the pump again <span id="autoMin">30</span> minutes after every stop</label><div id="autoMsg"></div></div>
       <div class="alerts" id="alerts"><button class="btn alert" id="alertBtn" type="button">Enable phone alerts</button><span id="alertMsg"></span></div>
       <div class="lastclip" id="lastclip" hidden><h3 id="lastclipLbl">The 10 seconds before the last stop</h3><video id="lastvid" controls muted playsinline preload="metadata"></video></div>
     </div>
     <div>
       <h3>This run</h3>
-      <svg class="runchart" id="runchart" viewBox="0 0 400 132" preserveAspectRatio="none" role="img" aria-label="Stream length over the current run"></svg>
+      <div style="position:relative"><span id="cutLbl" class="cutlbl" hidden></span><svg class="runchart" id="runchart" viewBox="0 0 400 132" preserveAspectRatio="none" role="img" aria-label="Stream length over the current run"></svg></div>
     </div>
     <div class="rainnow">
       <h3>Rain</h3>
@@ -239,11 +243,11 @@ $('btnOn').onclick=()=>cmd(true,restLeft()>0); $('btnOff').onclick=()=>cmd(false
 $('thumb').onclick=()=>$('hero').classList.toggle('big');
 
 function ruler(s){
-  const z=s.settings.zoom, svg=$('ruler'); if(!z){svg.innerHTML='';return}
+  const z=s.settings.zoom, svg=$('ruler'); if(!z||s.mode==='day'){svg.innerHTML='';return}
   const W=1200,H=520,sx=W/z.w,sy=H/z.h,x0=z.band[0]*sx,x1=z.band[2]*sx,yb=z.band[3]*sy+18;
   const px=v=>x0+Math.min(v/z.scale,z.band[2]-z.band[0])*sx;
   const on=s.pump_on, jet=s.jet||0, peak=on?s.peak||0:0;
-  const cut=on&&peak>=s.settings.min_jet?Math.max(s.settings.min_jet,peak*s.settings.drop_pct/100):null;
+  const cut=on&&peak>=s.settings.min_jet?Math.max(s.settings.min_jet,peak*(s.mode==='day'?0:s.settings.drop_pct)/100):null;
   let g=`<rect x="${x0}" y="${z.band[1]*sy}" width="${x1-x0}" height="${(z.band[3]-z.band[1])*sy}" fill="none" stroke="rgba(238,244,240,.35)" stroke-width="1.5" stroke-dasharray="6 6" rx="4"/>`;
   g+=`<line x1="${x0}" x2="${x1}" y1="${yb}" y2="${yb}" stroke="rgba(238,244,240,.4)" stroke-width="2"/>`;
   for(let v=0;v<=FULL;v+=50){const x=px(v);g+=`<line x1="${x}" x2="${x}" y1="${yb-6}" y2="${yb+6}" stroke="rgba(238,244,240,.5)" stroke-width="2"/>`}
@@ -252,16 +256,22 @@ function ruler(s){
   if(cut) g+=`<line x1="${px(cut)}" x2="${px(cut)}" y1="${yb-22}" y2="${yb+22}" stroke="var(--red)" stroke-width="4"/><text x="${px(cut)}" y="${yb-30}" text-anchor="middle" font-size="20" fill="var(--red)" font-family="Barlow" font-weight="600">shutoff ${Math.round(cut)}</text>`;
   svg.innerHTML=g;
 }
+function framebox(s){
+  const b=s.settings.boxes; if(!b) return; const r=b[s.mode==='day'?'day':'night'], w=r[2]-r[0], h=r[3]-r[1];
+  const key=s.mode+r.join(); if($('frameBox').dataset.k===key) return; $('frameBox').dataset.k=key;
+  $('frameBox').innerHTML=`<rect x="${r[0]}" y="${r[1]}" width="${w}" height="${h}" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="16" rx="10"/><rect x="${r[0]}" y="${r[1]}" width="${w}" height="${h}" fill="rgba(255,216,74,.12)" stroke="#ffd84a" stroke-width="8" rx="10"/>`;
+}
 function runchart(s){
   const svg=$('runchart'), h=s.pump_on?s.history:[], W=400, H=132, P=6;
   if(!h||!h.length){svg.innerHTML=`<text x="0" y="70" font-size="14" fill="var(--moss2)" font-family="Barlow">Draws while the pump runs</text>`;return}
   const maxS=Math.max(60,h[h.length-1].s), y=v=>H-P-Math.min(v,FULL)/FULL*(H-2*P), x=t=>t/maxS*W;
   const pts=h.map(p=>x(p.s).toFixed(1)+','+y(p.jet).toFixed(1)).join(' ');
-  const peak=s.peak||0, cut=peak>=s.settings.min_jet?Math.max(s.settings.min_jet,peak*s.settings.drop_pct/100):null;
+  const peak=s.peak||0, cut=peak>=s.settings.min_jet?Math.max(s.settings.min_jet,peak*(s.mode==='day'?0:s.settings.drop_pct)/100):null;
   let g=`<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
-  if(cut) g+=`<line x1="0" x2="${W}" y1="${y(cut)}" y2="${y(cut)}" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`;
+  if(cut){$('cutLbl').textContent='shutoff below '+Math.round(cut);$('cutLbl').style.top=(y(cut)/H*100)+'%';$('cutLbl').hidden=false}else $('cutLbl').hidden=true;
   g+=`<polygon points="0,${y(0)} ${pts} ${x(h[h.length-1].s)},${y(0)}" fill="var(--water-dim)"/>`;
   g+=`<polyline points="${pts}" fill="none" stroke="var(--water)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  if(cut) g+=`<line x1="0" x2="${W}" y1="${y(cut)}" y2="${y(cut)}" stroke="#000" stroke-opacity=".55" stroke-width="7" vector-effect="non-scaling-stroke"/><line x1="0" x2="${W}" y1="${y(cut)}" y2="${y(cut)}" stroke="#ffd84a" stroke-width="3.5" stroke-dasharray="10 6" vector-effect="non-scaling-stroke"/>`;
   svg.innerHTML=g;
 }
 function render(){
@@ -270,6 +280,8 @@ function render(){
   chip($('cPlug'), s.plug_ok?'ok':'bad', s.plug_ok?'Plug connected':'Plug not responding');
   chip($('cCam'), s.cam_ok===false?'bad':s.cam_ok?'ok':'', s.cam_ok===false?'Camera picture stale':'Camera live');
   const on=s.pump_on, rest=restLeft();
+  {const a=s.auto||{}, chk=$('autoChk'); if(a.minutes) $('autoMin').textContent=a.minutes; if(document.activeElement!==chk) chk.checked=!!a.enabled;
+   $('autoMsg').textContent=!a.enabled?'Off. The pump only starts when you press Start.':on?'On. It will start again '+a.minutes+' minutes after this run stops.':a.at?'Next automatic start at '+hm(a.at)+(a.at<s.now?' (starting…)':'')+'.':'On. Waiting for the next stop.'}
   const w=$('word');
   if(on){w.textContent='Running';w.className='word run';$('for').textContent='for '+dur(s.elapsed)}
   else if(rest>0){w.textContent='Refilling';w.className='word rest';$('for').textContent='until '+hm(s.cooldown_until)}
@@ -277,6 +289,7 @@ function render(){
   const fl=$('flow'), wet=on&&s.jet!=null&&s.jet>=s.settings.min_jet;
   if(on){fl.hidden=false; if(wet){fl.className='flow wet';fl.textContent='Water is flowing'}
     else{fl.className='flow dry';fl.textContent=(s.elapsed||0)<6?'Waiting for water…':'No water coming out. The trench may be empty. The guard stops the pump at '+s.settings.start_grace+' s if none appears.'}}
+  else if(s.resume&&s.resume.until>s.now){fl.hidden=false;fl.className='flow rest';fl.textContent='The camera picture was lost, so the pump is off for safety. It turns back on when the picture returns (waiting up to '+Math.ceil((s.resume.until-s.now)/60)+' more min).'}
   else if(rest>0){fl.hidden=false;fl.className='flow rest';fl.textContent='The stream dropped, so the pump rests for '+s.settings.cooldown_min+' minutes while the trench refills ('+Math.ceil(rest/60)+' min left). Start anyway works from here, and the guard still watches that run. Starts from the Tapo app are switched back off.'}
   else fl.hidden=true;
   const b=$('btnOn');
@@ -284,8 +297,8 @@ function render(){
   b.textContent=rest>0&&!on?'Start anyway':'Start pump';
   $('btnOff').disabled=busy||on===false;
   if(!on&&s.last_off_reason){$('last').hidden=false;$('last').innerHTML='Last stop: <b>'+esc(s.last_off_reason)+'</b>'} else $('last').hidden=true;
-  $('jetNum').textContent=s.jet==null?'—':s.jet; $('jetLbl').textContent=on?'stream length now':'stream length (pump off)';
-  ruler(s); runchart(s);
+  $('jetNum').textContent=s.jet==null?'—':s.jet; $('jetLbl').textContent=(s.mode==='day'?'water movement':'stream length')+(on?' now':' (pump off)');
+  ruler(s); runchart(s); framebox(s);
   if(s.frame_time){const a=Math.max(0,Math.round(s.now-s.frame_time));$('age').textContent=a<3?'Live':'Picture is '+a+' s old';$('age').className='age'+(a>15?' stale':'')}
   $('log').innerHTML=s.log.slice().reverse().map(l=>`<div><time>${clock(l.t)}</time><span class="${l.kind}">${esc(l.msg)}</span></div>`).join('');
   const st=s.settings;
@@ -439,6 +452,7 @@ $('alertBtn').onclick=async()=>{
   }catch(e){msg.textContent='Could not turn on alerts: '+e.message; btn.disabled=false}
 };
 if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(refreshAlerts).catch(()=>refreshAlerts()); else refreshAlerts();
+$('autoChk').onchange=async e=>{const c=e.target; try{await pushPost('/api/auto',{enabled:c.checked})}catch(_){c.checked=!c.checked} poll()};
 let wasOn=null;
 poll(); setInterval(poll,1000);
 loadHistory(); setInterval(loadHistory,30000);

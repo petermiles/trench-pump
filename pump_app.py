@@ -13,12 +13,21 @@ from jet import jet_len_720, X0s, X1s, Y0s, Y1s
 from kasa import Discover, Credentials
 from PIL import Image, ImageDraw
 import history as hist
+import numpy as np
 
 PLUG, CAM, OUTLET, PORT = config.PLUG_IP, config.CAMERA_IP, config.OUTLET, config.PORT
 DROP_FRAC, MIN_JET = config.DROP_FRAC, config.MIN_JET
 COOLDOWN = int(config.COOLDOWN_MIN * 60)      # after the stream drops (or never starts), keep the pump off this long
 os.makedirs(config.DATA_DIR, exist_ok=True)
 COOLDOWN_FILE = os.path.join(config.DATA_DIR, "cooldown_until")
+DAY_LUMA = config.DAY_BRIGHTNESS          # scene brightness above this = daylight: measure water movement instead of the jet streak
+DAY_BOX = config.DAY_BOX   # x0, x1, y0, y1 (720p): where flowing water ripples in daylight (see tools/calibrate.py)
+DAY_SCALE = 40          # movement x40 reads in the same units as the night stream (flowing 80-250, still water under 20)
+DAY_GRACE, DAY_LOW_S = 90, 10    # daylight: water takes ~60 s to show; cut after 10 s with no movement
+JET_MAX = 300           # readings above this are not water (real streams read up to ~215): glare or texture, ignored
+RESUME_MIN, RESUME_STABLE, RESUME_GRACE = 10, 5, 20   # camera loss: wait up to 10 min for the picture, which must be steady for 5 s; 20 s for the stream to ramp up again
+AUTO_MIN = int(config.AUTO_RESTART_MIN)           # auto-restart: start the pump again this many minutes after every stop (if switched on)
+AUTO_FILE = os.path.join(config.DATA_DIR, "auto_restart.json")
 START_GRACE, CAM_STALE, MAX_RUN = 30, 15, int(config.MAX_RUN_MIN * 60)   # CAM_STALE: seconds without a fresh frame before failing safe
 POLL_ON, POLL_OFF, FRAME_OFF, FRESH = 1, 2, 0, 3   # seconds: check while on / poll while off / frame refresh while off / max frame age
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,7 +36,7 @@ RTSP = "rtsp://%s:%s@%s:554/stream1" % (urllib.parse.quote(config.env("CAMERA_US
 RAW = os.path.join(tempfile.gettempdir(), "pump_app_raw.jpg")
 LIVE = {k: os.path.join(tempfile.gettempdir(), "pump_app_live_%s.jpg" % k) for k in ("zoom", "full")}
 
-state = dict(pump_on=None, guard="starting", jet=None, peak=None, run_start=None, last_off_reason=None,
+state = dict(mode="night", auto=dict(enabled=False, at=0, minutes=AUTO_MIN), resume=None, pump_on=None, guard="starting", jet=None, peak=None, run_start=None, last_off_reason=None,
              frame_time=None, history=[], log=[], plug_ok=False, cam_ok=None, cooldown_until=0, cam_fps=None,
              settings=dict(drop_pct=int(DROP_FRAC * 100), min_jet=MIN_JET, start_grace=START_GRACE, max_run=MAX_RUN,
                            cooldown_min=int(COOLDOWN // 60), place=config.PLACE,
@@ -51,7 +60,7 @@ class LiveCam:
         if self.p and self.p.poll() is None: self.p.kill()
         zx, zy, zw, zh = X0s - ZL, Y0s - ZT, (X1s - X0s) + ZL + ZR, (Y1s - Y0s) + 2 * ZT
         fc = ("[0:v]split=3[a0][b][c0];[a0]fps=5[a];[b]crop=%d:%d:%d:%d,scale=1200:520:flags=bicubic[z];"
-              "[c0]fps=10,drawbox=x=%d:y=%d:w=%d:h=%d:color=0x00c8ff@0.9:t=2[f]" % (zw, zh, zx, zy, X0s, Y0s, X1s - X0s, Y1s - Y0s))
+              "[c0]fps=10[f]" % (zw, zh, zx, zy))
         img = ["-f", "image2", "-update", "1", "-atomic_writing", "1"]
         self.p = subprocess.Popen(["ffmpeg", "-loglevel", "quiet", "-rtsp_transport", "tcp", "-timeout", "8000000",
                                    "-fflags", "nobuffer", "-flags", "low_delay", "-i", RTSP_LIVE, "-filter_complex", fc,
@@ -114,6 +123,34 @@ def save_clip(run_id, cut):
 ZL, ZR, ZT = 60, 40, 45    # close-up margins around the measuring band (720p px)
 cam = None
 
+class MotionMeter:
+    """Daylight flow measure: how much the picture changes, frame to frame, where the outflow ripples."""
+    def __init__(self):
+        self.vals = collections.deque(maxlen=60); self.prev = None; self.luma = None; self.last_m = 0
+        threading.Thread(target=self.run, daemon=True).start()
+    def run(self):
+        x0, x1, y0, y1 = DAY_BOX
+        while True:
+            try: m = os.stat(RAW).st_mtime_ns
+            except OSError: m = 0
+            if m and m != self.last_m:
+                self.last_m = m
+                try:
+                    im = Image.open(RAW); im.load(); g = np.asarray(im.convert("L"), dtype=np.float32)
+                    box = g[y0:y1, x0:x1]
+                    if self.prev is not None: self.vals.append((time.time(), float(np.abs(box - self.prev).mean())))
+                    self.prev = box; self.luma = float(g[200:700, 300:900].mean())
+                except Exception: pass
+            time.sleep(0.05)
+    def score(self):
+        now = time.time(); w = [v for t, v in list(self.vals) if now - t <= 2.0]
+        if len(w) < 3: return None
+        return min(299, int(round(float(np.median(w)) * DAY_SCALE)))
+    def is_day(self):
+        return (self.luma or 0) > DAY_LUMA
+meter = None
+state["settings"]["boxes"] = dict(night=[X0s, Y0s, X1s, Y1s], day=[DAY_BOX[0], DAY_BOX[2], DAY_BOX[1], DAY_BOX[3]])
+
 def grab():
     if cam.age() > FRESH:
         return None
@@ -123,7 +160,7 @@ def grab():
         return None
     n = jet_len_720(im)
     zoom = im.crop((X0s - ZL, Y0s - ZT, X1s + ZR, Y1s + ZT)).resize((1200, 520), Image.LANCZOS)   # hose outlet close-up
-    full = im.copy(); d = ImageDraw.Draw(full); d.rectangle((X0s, Y0s, X1s, Y1s), outline=(0, 200, 255), width=2)
+    full = im.copy()
     b1, b2 = io.BytesIO(), io.BytesIO()
     full.save(b1, "JPEG", quality=80); zoom.save(b2, "JPEG", quality=85)
     with lock:
@@ -140,6 +177,27 @@ class Guard:
         state["cooldown_until"] = self.cooldown_until
         self.override_t = 0; self.run_override = False   # dashboard 'Start anyway' during the rest
         self.cut_t = 0
+        try: a = json.load(open(AUTO_FILE)); self.auto_on, self.auto_at = bool(a.get("enabled")), float(a.get("at", 0))
+        except Exception: self.auto_on, self.auto_at = False, 0
+        self._auto_warned = False
+        self.cancel_resume = False; self.resuming = False
+        self.test_until = 0; self._implausible_logged = False
+        self.mode = "night"   # supervised calibration run: flow cutoff off until test_until
+        self.publish_auto()
+
+    def publish_auto(self):
+        with lock: state["auto"] = dict(enabled=self.auto_on, at=self.auto_at, minutes=AUTO_MIN)
+        try:
+            os.makedirs(os.path.dirname(AUTO_FILE), exist_ok=True)
+            with open(AUTO_FILE, "w") as f: json.dump(dict(enabled=self.auto_on, at=self.auto_at), f)
+        except OSError: pass
+
+    def set_auto(self, enabled):
+        self.auto_on = bool(enabled)
+        if not self.auto_on: self.auto_at = 0
+        elif not self.auto_at and state["pump_on"] is False: self.auto_at = time.time() + AUTO_MIN * 60
+        self._auto_warned = False; self.publish_auto()
+        log("auto-restart %s" % ("on: the pump starts again %d min after every stop" % AUTO_MIN if self.auto_on else "off: the pump only starts when you start it"))
 
     def start_cooldown(self):
         self.cooldown_until = time.time() + COOLDOWN
@@ -201,6 +259,7 @@ class Guard:
         with lock: state["guard"] = "watching"; state["plug_ok"] = True
         log("guard started; watching " + OUTLET)
         run_start = None; peak = 0; low = fails = 0; last_frame = 0; run_id = None
+        paused = None; fresh_since = 0; resume_until = 0   # camera-loss resume bookkeeping
         def close_run():
             on, reason, t = self.last_cmd
             why = reason if (on is False and time.time() - t < 15) else "turned off outside the dashboard (Tapo app or schedule)"
@@ -218,12 +277,24 @@ class Guard:
                     await self.sleep(POLL_ON); continue
 
                 if not is_on:
+                    self.test_until = 0
+                    on_, why_, t_ = self.last_cmd
+                    if run_start and on_ is False and time.time() - t_ < 15 and str(why_).startswith("can't see the outflow") and time.time() - run_start < MAX_RUN:
+                        paused = dict(t=time.time(), run_id=run_id, peak=peak, ran=time.time() - run_start)
+                        self.cancel_resume = False; self.resuming = False; fresh_since = 0
+                        hist.end(run_id, paused["t"], peak, "camera picture lost: pump cut for safety (resumes when the picture is back)")
+                        with lock: state["resume"] = dict(until=paused["t"] + RESUME_MIN * 60); state["run_start"] = None
+                        log("camera picture lost: pump is off for safety; it turns back on when the picture returns (waits up to %d min)" % RESUME_MIN, "warn")
+                        run_start = None; low = fails = 0
                     if run_start:
                         log("run ended after %ds, peak jet %d px" % (time.time() - run_start, peak))
                         cut = self.cut_t if time.time() - self.cut_t < 10 else time.time() - 2   # off from elsewhere: noticed ~2 s late
                         threading.Thread(target=save_clip, args=(run_id, cut), daemon=True).start()
                         close_run(); run_id = None; self.run_override = False
                         last_frame = 0          # show the hose right away after the pump stops
+                        if self.auto_on:
+                            self.auto_at = time.time() + AUTO_MIN * 60; self._auto_warned = False; self.publish_auto()
+                            log("auto-restart: the pump starts again at %s (turn it off on the dashboard to stop that)" % time.strftime("%-I:%M %p", time.localtime(self.auto_at)))
                     run_start = None; low = fails = 0
                     with lock: state["run_start"] = None
                     if time.time() - last_frame > FRAME_OFF:
@@ -232,6 +303,38 @@ class Guard:
                         with lock:
                             if n is None: state["cam_ok"] = False
                             else: state["jet"] = n
+                            state["mode"] = "day" if meter.is_day() else "night"
+                            if n is not None and state["mode"] == "day": state["jet"] = meter.score()
+                    if paused:
+                        if self.cancel_resume:
+                            paused = None; run_id = None; fresh_since = 0
+                            with lock: state["resume"] = None
+                            log("resume cancelled: you used the pump controls")
+                        elif time.time() - paused["t"] > RESUME_MIN * 60:
+                            log("camera picture still missing after %d min: the run is not resumed" % RESUME_MIN, "warn")
+                            notify("Pump stays off", "The camera picture hasn't come back in %d minutes, so the run was not resumed." % RESUME_MIN)
+                            paused = None; run_id = None; fresh_since = 0
+                            with lock: state["resume"] = None
+                            if self.auto_on: self.auto_at = time.time() + AUTO_MIN * 60; self.publish_auto()
+                        else:
+                            pic_ok = state["cam_ok"] is True and cam.age() <= FRESH
+                            fresh_since = (fresh_since or time.time()) if pic_ok else 0
+                            if fresh_since and time.time() - fresh_since >= RESUME_STABLE and self.cooldown_left() <= 0:
+                                self.resuming = True
+                                log("camera picture is back: resuming the run", "on")
+                                if await self.set_pump(True, "resume: camera picture is back"):
+                                    notify("Pump resumed", "The camera picture is back, so the run continues.")
+                                else: self.resuming = False; fresh_since = 0
+                    if self.auto_on and self.auto_at and time.time() >= self.auto_at and self.cooldown_left() <= 0:
+                        if cam.age() <= FRESH and state["cam_ok"] is not False:
+                            self.auto_at = 0; self.publish_auto(); self._auto_warned = False
+                            log("auto-restart: starting the pump, %d min after the last stop" % AUTO_MIN, "on")
+                            if await self.set_pump(True, "auto-restart %d min after the last stop" % AUTO_MIN):
+                                notify("Pump restarted automatically", "Started %d minutes after the last stop. The guard is watching it." % AUTO_MIN)
+                            else:
+                                self.auto_at = time.time() + 300; self.publish_auto()   # plug didn't answer: try again in 5 minutes
+                        elif not self._auto_warned:
+                            self._auto_warned = True; log("auto-restart is waiting: can't see the camera picture yet", "warn")
                     await self.sleep(POLL_OFF); continue
 
                 if self.cooldown_left() > 0 and not self.run_override and time.time() - self.override_t > 15:
@@ -240,10 +343,22 @@ class Guard:
                 if not run_start:
                     self.run_override = time.time() - self.override_t < 15
                     run_start, peak, low, fails = time.time(), 0, 0, 0
-                    on, _, t = self.last_cmd
-                    run_id = hist.start(run_start, "dashboard" if (on and time.time() - t < 15) else "Tapo app or schedule")
-                    with lock: state["run_start"] = run_start; state["history"] = []; state["peak"] = 0
-                    log("pump came ON — watching the outflow", "on")
+                    self._implausible_logged = False
+                    resumed = bool(paused and self.resuming)
+                    if resumed: run_start -= paused["ran"]; peak = paused["peak"]
+                    if not resumed: self.mode = "day" if meter.is_day() else "night"
+                    with lock: state["mode"] = self.mode
+                    on, why_on, t = self.last_cmd
+                    if self.auto_at: self.auto_at = 0; self.publish_auto()   # the pump is running: nothing left to schedule
+                    if resumed:
+                        run_id = paused["run_id"]; hist.reopen(run_id); resume_until = time.time() + RESUME_GRACE
+                    else:
+                        run_id = hist.start(run_start, ("auto-restart" if str(why_on).startswith("auto-restart") else "dashboard") if (on and time.time() - t < 15) else "Tapo app or schedule")
+                    with lock:
+                        state["run_start"] = run_start; state["peak"] = peak; state["resume"] = None
+                        if not resumed: state["history"] = []
+                    paused = None; self.resuming = False
+                    log(("run resumed after the camera picture came back — watching the outflow" if resumed else "pump came ON — watching the outflow") + (" (daylight: measuring water movement)" if self.mode == "day" else ""), "on")
                 elapsed = time.time() - run_start
 
                 n = await asyncio.to_thread(grab); last_frame = time.time()
@@ -254,6 +369,28 @@ class Guard:
                     if cam.age() > CAM_STALE: await self.set_pump(False, "can't see the outflow on the camera")
                     else: await self.sleep(POLL_ON)
                     continue
+                if self.mode == "day":
+                    n = meter.score()
+                    if n is None: n = 0
+                if self.test_until:     # supervised calibration run: record readings, no flow cutoff (camera-loss and time limits still apply)
+                    fails = 0; hist.sample(run_id, time.time(), n)
+                    with lock:
+                        state["jet"] = n; state["history"] = (state["history"] + [{"s": round(elapsed), "jet": n}])[-400:]
+                    if time.time() >= self.test_until:
+                        self.test_until = 0; await self.set_pump(False, "calibration test run finished")
+                    else: await self.sleep(POLL_ON)
+                    continue
+                if self.mode == "night" and n > JET_MAX:
+                    fails = 0
+                    with lock: state["jet"] = n
+                    if not self._implausible_logged:
+                        self._implausible_logged = True
+                        log("ignoring impossible stream readings (%d px; real water reads up to about 215): glare or texture, not water" % n, "warn")
+                    if elapsed > MAX_RUN:
+                        await self.set_pump(False, "max run time (%d min) reached" % (MAX_RUN // 60)); continue
+                    if elapsed > START_GRACE and peak < MIN_JET and time.time() > resume_until:
+                        await self.set_pump(False, "no outflow after startup (dry start?)"); continue
+                    await self.sleep(POLL_ON); continue
                 fails = 0; peak = max(peak, n)
                 hist.sample(run_id, time.time(), n)
                 with lock:
@@ -262,9 +399,17 @@ class Guard:
 
                 if elapsed > MAX_RUN:
                     await self.set_pump(False, "max run time (%d min) reached" % (MAX_RUN // 60)); continue
-                if elapsed > START_GRACE and peak < MIN_JET:
+                grace = DAY_GRACE if self.mode == "day" else START_GRACE
+                if elapsed > grace and peak < MIN_JET and time.time() > resume_until:
                     await self.set_pump(False, "no outflow after startup (dry start?)"); continue
-                if peak >= MIN_JET and (n < peak * DROP_FRAC or n < MIN_JET):
+                if self.mode == "day":
+                    if peak >= MIN_JET and n < MIN_JET and time.time() > resume_until:
+                        low += 1
+                        if low >= DAY_LOW_S:
+                            await self.set_pump(False, "outflow dropped: no water movement for %d s (peak %d)" % (DAY_LOW_S, peak)); continue
+                    else:
+                        low = 0
+                elif peak >= MIN_JET and (n < peak * DROP_FRAC or n < MIN_JET) and time.time() > resume_until:
                     low += 1
                     if low >= 2:
                         await self.set_pump(False, "outflow dropped to %d px from peak %d" % (n, peak)); continue
@@ -481,10 +626,27 @@ class Handler(BaseHTTPRequestHandler):
                 save_subs(subs)
             return self.send(200, json.dumps({"ok": True, "devices": len(subs)}).encode(), "application/json")
         allowed = ("http://127.0.0.1:%d" % PORT, "http://localhost:%d" % PORT) + ((("https://" + host),) if self.is_remote() else ())
+        if self.path == "/api/testrun":      # supervised calibration run; only from this computer
+            if self.is_remote() or self.headers.get("Origin", "http://127.0.0.1:%d" % PORT) not in allowed: return self.send(403, b"forbidden", "text/plain")
+            try: secs = max(10, min(120, int(json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 256)) or b"{}").get("seconds", 60))))
+            except Exception: return self.send(400, b"bad request", "text/plain")
+            guard.cancel_resume = True; guard.override_t = time.time(); guard.test_until = time.time() + secs
+            log("calibration test run: flow cutoff off for %d s (camera-loss cutoff still on)" % secs, "warn")
+            fut = asyncio.run_coroutine_threadsafe(guard.set_pump(True, "calibration test run (%d s)" % secs), loop)
+            try: ok = fut.result(timeout=30)
+            except Exception: ok = False
+            if not ok: guard.test_until = 0
+            return self.send(200 if ok else 500, json.dumps({"ok": ok}).encode(), "application/json")
+        if self.path == "/api/auto":
+            if not self.authed() or self.headers.get("Origin", "http://127.0.0.1:%d" % PORT) not in allowed: return self.send(403, b"forbidden", "text/plain")
+            try: guard.set_auto(json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1024)) or b"{}").get("enabled"))
+            except Exception: return self.send(400, b"bad request", "text/plain")
+            return self.send(200, b'{"ok":true}', "application/json")
         if self.path != "/api/pump" or not self.authed() or self.headers.get("Origin", "http://127.0.0.1:%d" % PORT) not in allowed:
             return self.send(403, b"forbidden", "text/plain")
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         on = bool(body.get("on"))
+        guard.cancel_resume = True      # using the controls ends any pending camera-loss resume
         if on and guard.cooldown_left() > 0 and body.get("override"):
             guard.override_t = time.time()
         elif on and guard.cooldown_left() > 0:
@@ -499,6 +661,8 @@ async def main():
     global guard, loop
     global cam
     cam = LiveCam()
+    global meter
+    meter = MotionMeter()
     def weather_loop():
         while True:
             try: hist.refresh_weather()

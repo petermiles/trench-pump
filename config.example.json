@@ -2,7 +2,18 @@
   "plug_ip": "192.168.1.50",
   "camera_ip": "192.168.1.51",
   "outlet_name": "Pump",
-  "jet_band": [493, 557, 667, 583],
+  "jet_band": [
+    493,
+    557,
+    667,
+    583
+  ],
+  "day_box": [
+    440,
+    640,
+    320,
+    560
+  ],
   "latitude": 40.0,
   "longitude": -100.0,
   "place_name": "My yard",
@@ -12,5 +23,7 @@
   "min_stream": 60,
   "rest_minutes": 30,
   "max_run_minutes": 20,
-  "detect_threshold": 12
+  "detect_threshold": 12,
+  "day_brightness": 125,
+  "auto_restart_minutes": 30
 }

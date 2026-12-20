@@ -33,6 +33,10 @@ def sample(run_id, t, jet):
     with _lock:
         _c.execute("INSERT INTO samples VALUES(?,?,?)", (run_id, t, jet)); _c.commit()
 
+def reopen(run_id):
+    with _lock:
+        _c.execute("UPDATE runs SET end=NULL, stop_reason=NULL WHERE id=?", (run_id,)); _c.commit()
+
 def end(run_id, t, peak, reason):
     with _lock:
         _c.execute("UPDATE runs SET end=?, peak=?, stop_reason=? WHERE id=?", (t, peak, reason, run_id)); _c.commit()

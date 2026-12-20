@@ -24,6 +24,9 @@ DROP_FRAC = float(_c.get("drop_percent", 70)) / 100      # stop when the stream 
 MIN_JET = int(_c.get("min_stream", 60))                  # a run whose peak never reaches this counts as "no water"
 COOLDOWN_MIN = float(_c.get("rest_minutes", 30))         # rest after an automatic stop
 MAX_RUN_MIN = float(_c.get("max_run_minutes", 20))
+DAY_BOX = tuple(_c.get("day_box", [440, 640, 320, 560]))  # daylight: area where flowing water ripples, [left, right, top, bottom] in 1280x720 px
+DAY_BRIGHTNESS = float(_c.get("day_brightness", 125))   # picture brighter than this (0-255) = daylight mode
+AUTO_RESTART_MIN = float(_c.get("auto_restart_minutes", 30))   # when auto-restart is switched on in the dashboard
 LAT, LON = _c.get("latitude"), _c.get("longitude")       # optional: rain history and forecast
 PLACE = _c.get("place_name", "")
 

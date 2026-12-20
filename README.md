@@ -13,13 +13,22 @@ against, a clip of the seconds before each shutoff, and phone alerts.
 
 ## What it does
 
-- **Guard.** While the pump is on, it measures how far the water jet reaches from the hose outlet, 1 to 2 times a
-  second. It turns the pump off when:
-  - the stream falls below 70% of that run's peak, twice in a row;
-  - no water shows up within 30 seconds of starting;
+- **Guard.** While the pump is on, it watches the hose outlet about once a second. It has two ways to measure:
+  - **Night (dark picture):** how far the bright water jet reaches from the outlet.
+  - **Day (bright picture):** how much the water surface near the outlet ripples. In daylight, pavement and gravel
+    texture look like a jet, but they don't move; flowing water does.
+
+  It picks the mode from the picture's brightness when each run starts, and turns the pump off when:
+  - at night, the stream falls below 70% of that run's peak, twice in a row;
+  - by day, the water stops moving for 10 seconds;
+  - no water shows up within 30 seconds of starting (90 seconds by day, since flow takes longer to show);
   - it gets no fresh camera frame for 15 seconds;
   - the run goes past 20 minutes;
   - the program stops or crashes (it turns the pump off on its way out).
+- **Camera-loss resume.** If the camera picture drops mid-run, the pump is cut for safety. If the picture comes
+  back within 10 minutes, the pump turns back on and the same run continues.
+- **Auto-restart (optional, off by default).** A dashboard switch starts the pump again 30 minutes after every stop
+  (waiting out any rest period first).
 - **Rest period.** After an automatic stop for low or no flow, the pump stays off for 30 minutes so the trench can
   refill. Starts from the plug's own app are switched back off. The dashboard's "Start anyway" overrides the rest,
   and the guard still watches that run.
@@ -90,18 +99,24 @@ python tools/find_outlets.py
 
 ### 4. Aim the detector (calibrate)
 
-The detector only looks at a thin band of the picture: the strip the water crosses, just past the hose outlet.
+The night detector only looks at a thin band of the picture: the strip the water crosses, just past the hose
+outlet. The day detector looks at a larger area (`day_box`) where the outflow spreads and ripples.
 
 ```bash
 python tools/calibrate.py
 ```
 
-It saves `calibration.jpg` with a blue box drawn on it. Move the box in `config.json` (`jet_band` is
-`[left, top, right, bottom]` in 1280x720 pixels) until it covers the water's path. Then:
+It saves `calibration.jpg` with the night band in blue and the day area in yellow, and prints both readings. Move
+them in `config.json` (`jet_band` is `[left, top, right, bottom]`, `day_box` is `[left, right, top, bottom]`, both in
+1280x720 pixels) until the band covers the jet's path and the day area covers the water that ripples while the pump
+runs. Then:
 
 1. With the pump off, the reading should be low (around 0 to 25).
 2. Run the pump and run it again. The reading should be well above `min_stream` (default 60). Mine reads about
    190 with a full stream and about 100 with half.
+
+By day, the water-movement reading should be under about 20 with the pump off and well above 60 while water
+flows (mine reads 80 to 300).
 
 If the readings are close together, the box is in the wrong place or the lighting is poor. Dim light works, but the
 camera's frame rate drops (about 11 fps at night on mine), and infrared night vision can wash out a thin stream.
@@ -131,7 +146,10 @@ All in `config.json`:
 | `min_stream` | `60` | A run whose peak never gets this high counts as "no water" |
 | `rest_minutes` | `30` | How long the pump rests after an automatic stop |
 | `max_run_minutes` | `20` | Longest single run |
-| `detect_threshold` | `12` | How bright a streak must be to count as water |
+| `detect_threshold` | `12` | How bright a streak must be to count as water (night) |
+| `day_box` | `[440, 640, 320, 560]` | Daylight measuring area, `[left, right, top, bottom]` in 1280x720 pixels |
+| `day_brightness` | `125` | Picture brightness (0 to 255) above which the day measurement is used |
+| `auto_restart_minutes` | `30` | Delay for the dashboard's auto-restart switch |
 | `latitude`, `longitude`, `place_name` | none | For rain history and forecast. Leave out to skip rain |
 | `port` | `8765` | Dashboard port |
 | `data_dir` | `~/.trench-pump` | Where history, clips and keys are stored |
@@ -223,6 +241,8 @@ run a tunnel).
 - If the computer, the network, the camera or the program goes down, the guard goes with it. The program turns the
   pump off when it exits normally, but it can't act after a power cut or a hard crash.
 - Thresholds are tuned to one setup. Expect to adjust them.
+- Turn off any auto-off timer on the outlet in the Tapo app. It cuts runs short, and the guard records those stops
+  as "turned off outside the dashboard".
 
 ## License
 
